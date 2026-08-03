@@ -1,0 +1,130 @@
+.config-string-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.config-string-paste-label {
+  color: #94a3b8;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.config-string-paste-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #0a0a0f;
+  border: 1px solid #1e2a3a;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font-family: 'SF Mono', 'Consolas', 'Monaco', 'Menlo', 'Courier New', monospace;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  padding: 8px 10px;
+  resize: vertical;
+  transition: border-color 0.2s;
+}
+
+.config-string-paste-input:focus {
+  outline: none;
+  border-color: rgba(103, 232, 249, 0.5);
+}
+
+.config-string-paste-input.is-invalid {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.config-string-paste-input.is-valid {
+  border-color: rgba(52, 211, 153, 0.5);
+}
+
+.config-string-paste-hint {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.config-string-paste-hint code {
+  font-family: 'SF Mono', 'Consolas', 'Monaco', 'Menlo', 'Courier New', monospace;
+  color: #94a3b8;
+}
+
+.config-string-paste-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: 4px;
+  color: #f87171;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.config-string-paste-valid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: rgba(52, 211, 153, 0.07);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  border-radius: 4px;
+}
+
+.config-string-paste-verified {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #34d399;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.config-string-paste-icon {
+  flex-shrink: 0;
+}
+
+.config-string-paste-summary {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.config-string-paste-row {
+  display: flex;
+  gap: 12px;
+  font-size: 0.8rem;
+}
+
+.config-string-paste-row dt {
+  color: #64748b;
+  flex-shrink: 0;
+  min-width: 88px;
+}
+
+.config-string-paste-row dd {
+  margin: 0;
+  color: #94a3b8;
+  font-family: 'SF Mono', 'Consolas', 'Monaco', 'Menlo', 'Courier New', monospace;
+  word-break: break-all;
+}
+
+.config-string-paste-use {
+  align-self: flex-start;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 4px;
+  color: #34d399;
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.config-string-paste-use:hover {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: rgba(52, 211, 153, 0.6);
+}

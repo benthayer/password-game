@@ -79,6 +79,20 @@ There is a section on entropy above, but it's important to know that despite lon
 
 The system gives you a config file containing your salt and other information. You should store this somewhere public and accessible. The salt and configuration info is not a secret and is necessary to recover your password (and files). 
 
+### The Config String
+
+Everywhere the interface offers the config as a JSON download, it also offers it as a single line of text — a *config string* — that you can copy into a note, a chat message, or a password manager, or write down by hand. A default config is 18 characters. See `packages/frontend/src/config-string.ts` for the format:
+
+```
+PG1-<base64url(body || checksum)>
+```
+
+- `PG1-` is the format version, and it is covered by the checksum, so a string from a future format can never be misread as this one
+- `body` is a compact binary encoding of the seven derivation fields — the same fields the JSON carries, nothing more
+- `checksum` is the first 4 bytes of `SHA-256(PREFIX || body)`
+
+The checksum is the point. Recovery has no error message for "your config was subtly wrong" — you would simply get different words and never know why. So the paste field validates as you type and says whether the string is *intact*, not merely whether it parsed. 32 bits leaves roughly a 1-in-4-billion chance that a mangled paste is accepted; every single-character substitution, deletion, duplication and truncation is rejected exhaustively in `config-string.test.ts`. Pasting tolerates line wrapping, stray spaces, zero-width characters and surrounding punctuation, since that is what copying through mail and chat clients actually does to a string.
+
 ### Your Account Is Your Hash Address
 
 Your account consists only of your address, which is an Ed25519 public key derived from your password. There is no way to link an email, a username or anything else. Every operation (download, upload, delete, account info) must be signed with the corresponding private key, which is derived from your password and never leaves your device — so knowing the address grants no capabilities at all. The server stores no credentials: a full database leak reveals only addresses, balances, and encrypted blobs, none of which can be used to read or destroy anything.

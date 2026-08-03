@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { GenerationConfig } from '../generation-config';
 import { downloadConfigAsJson } from '../config-json';
-import { CloseConfirmModal } from '../shared';
+import { CloseConfirmModal, ConfigStringBox } from '../shared';
 import './VaultModal.css';
 import './AcknowledgmentModal.css';
 
@@ -141,13 +141,18 @@ export default function AcknowledgmentModal({
                   checked={configConfirmed}
                   onChange={() => setConfigConfirmed(!configConfirmed)}
                 />
-                <span>I have downloaded or written down my configuration and will be able to easily access it when I need to recover</span>
+                <span>I have copied, downloaded or written down my configuration and will be able to easily access it when I need to recover</span>
               </div>
             </div>
             {fullConfig && (
-              <button className="acknowledgment-download-button" onClick={handleDownload}>
-                Download Configuration (JSON)
-              </button>
+              <>
+                <button className="acknowledgment-download-button" onClick={handleDownload}>
+                  Download Configuration (JSON)
+                </button>
+                <div className="acknowledgment-config-string">
+                  <ConfigStringBox config={fullConfig} />
+                </div>
+              </>
             )}
             <div className="vault-modal-buttons">
               <button className="vault-modal-cancel" onClick={() => setStage('password')}>

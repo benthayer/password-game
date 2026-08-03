@@ -1,23 +1,29 @@
 import { useState } from 'react';
-import type { GenerationConfig, HashAlgorithmConfig } from './generation-config';
+import type { GenerationConfig } from './generation-config';
 import { downloadConfigAsJson } from './config-json';
+import { describeConfigSource, isImported, type ConfigSource } from './config-source';
+import { formatHashConfig } from './config-summary';
+import { ConfigStringBox } from './shared';
 import './ConfigDisplay.css';
 
 interface ConfigDisplayProps {
   config: GenerationConfig;
-  importedFromJson?: boolean;
+  source?: ConfigSource;
 }
 
-export default function ConfigDisplay({ config, importedFromJson }: ConfigDisplayProps) {
+export default function ConfigDisplay({ config, source = 'manual' }: ConfigDisplayProps) {
   const handleDownload = () => downloadConfigAsJson(config);
 
   return (
     <div className="config-display">
       <div className="config-header">
         <h3 className="config-title">Configuration</h3>
-        {importedFromJson && (
-          <span className="config-imported-badge" title="This configuration was loaded from an uploaded JSON file">
-            🔒 From uploaded JSON
+        {isImported(source) && (
+          <span
+            className="config-imported-badge"
+            title={`This configuration was loaded from an ${describeConfigSource(source)}`}
+          >
+            🔒 From {source === 'json' ? 'uploaded JSON' : 'config string'}
           </span>
         )}
         <button
@@ -29,7 +35,8 @@ export default function ConfigDisplay({ config, importedFromJson }: ConfigDispla
         </button>
       </div>
       <div className="config-notice">
-        Download this or write this down! You need it for recovery. It does not need to be private.
+        Copy the string below, download this, or write this down! You need it for recovery.
+        It does not need to be private.
       </div>
       <SeedPhraseDisplay seedPhrase={config.seedPhrase || ''} />
       <div className="config-display-item">
@@ -41,6 +48,9 @@ export default function ConfigDisplay({ config, importedFromJson }: ConfigDispla
         <span className="config-value">{formatHashConfig(config.hashAlgorithm, config.useRecommendedHash)}</span>
       </div>
       <SaltDisplay includeSalt={config.includeSalt} salt={config.salt} />
+      <div className="config-display-string">
+        <ConfigStringBox config={config} />
+      </div>
     </div>
   );
 }
@@ -115,20 +125,3 @@ function SaltDisplay({ includeSalt, salt }: { includeSalt: boolean; salt: string
   );
 }
 
-function formatHashConfig(config: HashAlgorithmConfig, useRecommended: boolean): string {
-  if (useRecommended) {
-    return 'Recommended (argon2id)';
-  }
-  switch (config.algorithm) {
-    case 'argon2id':
-      return `Argon2id (${config.memoryCost / 1024}MB, ${config.timeCost} iter, p=${config.parallelism})`;
-    case 'scrypt':
-      return `scrypt (N=2^${Math.log2(config.N).toFixed(0)}, r=${config.r}, p=${config.p})`;
-    case 'bcrypt':
-      return `bcrypt (cost=${config.cost})`;
-    case 'pbkdf2':
-      return `PBKDF2-${config.hash.toUpperCase()} (${config.iterations.toLocaleString()} iter)`;
-    case 'sha256':
-      return 'SHA-256 (raw)';
-  }
-}

@@ -27,6 +27,8 @@ import ConfigDisplay from './ConfigDisplay';
 import { DisplayModeSelect, HighlightCurrentWordCheckbox, HintCheckbox } from './PracticeConfigDisplay';
 import VaultCard from './vault/VaultCard';
 import { downloadConfigAsJson } from './config-json';
+import type { ConfigSource } from './config-source';
+import { ConfigStringBox } from './shared';
 import './InteractionPage.css';
 import './PracticePage.css';
 
@@ -34,15 +36,15 @@ type Mode = 'recovery' | 'practice';
 
 interface InteractionPageProps {
   config: GenerationConfig;
-  configImportedFromJson: boolean;
-  setConfig: (config: GenerationConfig, importedFromJson?: boolean) => void;
+  configSource: ConfigSource;
+  setConfig: (config: GenerationConfig, source?: ConfigSource) => void;
   subpassword: string[];
   setSubpassword: (subpassword: string[]) => void;
 }
 
 export default function InteractionPage({
   config,
-  configImportedFromJson,
+  configSource,
   setConfig,
   subpassword,
   setSubpassword,
@@ -69,8 +71,8 @@ export default function InteractionPage({
   const goToRecoveryMode = () => navigate('/recovery');
 
   // Config save resets everything
-  const handleConfigSave = (newConfig: GenerationConfig, importedFromJson: boolean) => {
-    setConfig(newConfig, importedFromJson);
+  const handleConfigSave = (newConfig: GenerationConfig, source: ConfigSource) => {
+    setConfig(newConfig, source);
     setSubpassword([]);
     navigate('/recovery');
   };
@@ -90,7 +92,7 @@ export default function InteractionPage({
         <ConfigSection
           mode={mode}
           config={config}
-          configImportedFromJson={configImportedFromJson}
+          configSource={configSource}
           wordCount={subpassword.length}
         />
 
@@ -117,12 +119,12 @@ export default function InteractionPage({
           isOpen={configModalOpen}
           onClose={() => setConfigModalOpen(false)}
           config={config}
-          configImportedFromJson={configImportedFromJson}
+          configSource={configSource}
           onSave={handleConfigSave}
           wordCount={subpassword.length || 8}
         />
 
-        <DownloadConfigButton config={config} />
+        <SaveConfigSection config={config} />
       </div>
       <VaultCard password={subpassword} fullConfig={config} />
     </div>
@@ -170,12 +172,12 @@ function PageHeader({
 function ConfigSection({
   mode,
   config,
-  configImportedFromJson,
+  configSource,
   wordCount,
 }: {
   mode: Mode;
   config: GenerationConfig;
-  configImportedFromJson: boolean;
+  configSource: ConfigSource;
   wordCount: number;
 }) {
   if (mode === 'practice') {
@@ -184,7 +186,7 @@ function ConfigSection({
 
     return (
       <div className="config-section-container practice-configs-container">
-        <ConfigDisplay config={config} importedFromJson={configImportedFromJson} />
+        <ConfigDisplay config={config} source={configSource} />
         <SecurityEstimate
           gridSize={gridSize}
           wordCount={wordCount}
@@ -197,7 +199,7 @@ function ConfigSection({
   }
   return (
     <div className="config-section-container">
-      <ConfigDisplay config={config} importedFromJson={configImportedFromJson} />
+      <ConfigDisplay config={config} source={configSource} />
     </div>
   );
 }
@@ -339,7 +341,7 @@ function WordSelectionSection({
   );
 }
 
-function DownloadConfigButton({ config }: { config: GenerationConfig }) {
+function SaveConfigSection({ config }: { config: GenerationConfig }) {
   const handleDownload = () => downloadConfigAsJson(config);
 
   return (
@@ -347,6 +349,7 @@ function DownloadConfigButton({ config }: { config: GenerationConfig }) {
       <button className="download-config-button" onClick={handleDownload}>
         Download Configuration (JSON)
       </button>
+      <ConfigStringBox config={config} />
     </div>
   );
 }

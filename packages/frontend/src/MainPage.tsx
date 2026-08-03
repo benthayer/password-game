@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GenerationConfig } from './generation-config';
+import type { ConfigSource } from './config-source';
 import GeneratePasswordModal from './GeneratePasswordModal';
 import RecoveryModal from './RecoveryModal';
 import PracticeModal from './PracticeModal';
@@ -9,14 +10,14 @@ import './MainPage.css';
 
 interface MainPageProps {
   config: GenerationConfig;
-  configImportedFromJson: boolean;
-  setConfig: (config: GenerationConfig, importedFromJson?: boolean) => void;
+  configSource: ConfigSource;
+  setConfig: (config: GenerationConfig, source?: ConfigSource) => void;
   setSubpassword: (subpassword: string[]) => void;
 }
 
 export default function MainPage({
   config,
-  configImportedFromJson,
+  configSource,
   setConfig,
   setSubpassword,
 }: MainPageProps) {
@@ -70,7 +71,7 @@ export default function MainPage({
         isOpen={recoveryModalOpen}
         onClose={() => setRecoveryModalOpen(false)}
         config={config}
-        configImportedFromJson={configImportedFromJson}
+        configSource={configSource}
         setConfig={setConfig}
         setSubpassword={setSubpassword}
       />

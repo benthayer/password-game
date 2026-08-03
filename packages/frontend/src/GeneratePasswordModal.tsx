@@ -13,7 +13,8 @@ import { prefetchVaultKeys } from './vault/vault-keys-cache';
 import { calculateCostToCrack } from './cost-calculation';
 import { useConfigForm } from './hooks/useConfigForm';
 import { downloadConfigAsJson } from './config-json';
-import { CloseConfirmModal } from './shared';
+import { formatHashConfig } from './config-summary';
+import { CloseConfirmModal, ConfigStringBox } from './shared';
 import {
   GridSettingsSection,
   HashSettingsSection,
@@ -328,9 +329,7 @@ function ConfirmStage({
     setHasDownloaded(true);
   };
 
-  const hashDisplay = config.useRecommendedHash 
-    ? 'Recommended (argon2id)' 
-    : config.hashAlgorithm.algorithm;
+  const hashDisplay = formatHashConfig(config.hashAlgorithm, config.useRecommendedHash);
 
   return (
     <>
@@ -368,13 +367,17 @@ function ConfirmStage({
           </div>
         </div>
 
-        <button 
+        <button
           className={`confirm-download-button ${hasDownloaded ? 'downloaded' : ''}`}
           onClick={handleDownload}
           disabled={hasDownloaded}
         >
           {hasDownloaded ? '✓ Downloaded' : 'Download Configuration (JSON)'}
         </button>
+
+        <div className="confirm-config-string">
+          <ConfigStringBox config={config} />
+        </div>
 
         <div className="confirm-acknowledgment">
           <input

@@ -106,6 +106,10 @@
   color: #fbbf24;
 }
 
+.config-display-string {
+  margin-top: 14px;
+}
+
 /* Copyable values with copy button */
 .copyable-value-container {
   display: flex;

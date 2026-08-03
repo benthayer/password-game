@@ -8,7 +8,8 @@ import { useNavigate } from 'react-router-dom';
 import type { GenerationConfig } from './generation-config';
 import { useConfigForm } from './hooks/useConfigForm';
 import { parseConfigFromJson, ConfigParseError } from './config-json';
-import { CloseConfirmModal, ImportedConfigBanner } from './shared';
+import { isImported, type ConfigSource } from './config-source';
+import { CloseConfirmModal, ImportedConfigBanner, ConfigStringPaste } from './shared';
 import {
   GridSettingsSection,
   HashSettingsSection,
@@ -19,8 +20,8 @@ interface RecoveryModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: GenerationConfig;
-  configImportedFromJson: boolean;
-  setConfig: (config: GenerationConfig, importedFromJson?: boolean) => void;
+  configSource: ConfigSource;
+  setConfig: (config: GenerationConfig, source?: ConfigSource) => void;
   setSubpassword: (password: string[]) => void;
 }
 
@@ -28,14 +29,14 @@ export default function RecoveryModal({
   isOpen,
   onClose,
   config,
-  configImportedFromJson,
+  configSource,
   setConfig,
   setSubpassword,
 }: RecoveryModalProps) {
   const navigate = useNavigate();
   const form = useConfigForm(config, isOpen);
   const [importError, setImportError] = useState<string | null>(null);
-  const [boundToImport, setBoundToImport] = useState(false);
+  const [source, setSource] = useState<ConfigSource>('manual');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
@@ -43,9 +44,9 @@ export default function RecoveryModal({
     if (isOpen) {
       setShowCloseConfirm(false);
       setImportError(null);
-      setBoundToImport(configImportedFromJson);
+      setSource(configSource);
     }
-  }, [isOpen, configImportedFromJson]);
+  }, [isOpen, configSource]);
 
   if (!isOpen) return null;
 
@@ -63,7 +64,7 @@ export default function RecoveryModal({
   };
 
   const handleRecover = () => {
-    setConfig(form.toConfig(), boundToImport);
+    setConfig(form.toConfig(), source);
     setSubpassword([]);
     navigate('/recovery');
     onClose();
@@ -71,6 +72,12 @@ export default function RecoveryModal({
 
   const handleImportClick = () => {
     fileInputRef.current?.click();
+  };
+
+  const handleStringImport = (importedConfig: GenerationConfig) => {
+    setImportError(null);
+    form.loadFromConfig(importedConfig);
+    setSource('string');
   };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -81,7 +88,7 @@ export default function RecoveryModal({
       setImportError(null);
       const importedConfig = await parseConfigFromJson(file);
       form.loadFromConfig(importedConfig);
-      setBoundToImport(true);
+      setSource('json');
     } catch (err) {
       if (err instanceof ConfigParseError) {
         setImportError(err.message);
@@ -118,12 +125,16 @@ export default function RecoveryModal({
             </div>
           )}
 
-          {boundToImport && (
-            <ImportedConfigBanner onEditManually={() => setBoundToImport(false)} />
+          {isImported(source) && (
+            <ImportedConfigBanner source={source} onEditManually={() => setSource('manual')} />
           )}
 
           <div className="recovery-modal-body">
-            <fieldset className="config-fieldset" disabled={boundToImport}>
+            <div className="recovery-modal-transfer">
+              <ConfigStringPaste onImport={handleStringImport} />
+            </div>
+
+            <fieldset className="config-fieldset" disabled={isImported(source)}>
               <GridSettingsSection
                 seedPhrase={form.seedPhrase}
                 onSeedPhraseChange={form.setSeedPhrase}

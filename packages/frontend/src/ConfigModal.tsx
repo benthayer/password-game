@@ -7,7 +7,8 @@ import { useState, useEffect, useRef } from 'react';
 import type { GenerationConfig } from './generation-config';
 import { useConfigForm } from './hooks/useConfigForm';
 import { parseConfigFromJson, ConfigParseError } from './config-json';
-import { CloseConfirmModal, ImportedConfigBanner } from './shared';
+import { isImported, type ConfigSource } from './config-source';
+import { CloseConfirmModal, ImportedConfigBanner, ConfigStringBox, ConfigStringPaste } from './shared';
 import {
   GridSettingsSection,
   HashSettingsSection,
@@ -18,8 +19,8 @@ interface ConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: GenerationConfig;
-  configImportedFromJson: boolean;
-  onSave: (config: GenerationConfig, importedFromJson: boolean) => void;
+  configSource: ConfigSource;
+  onSave: (config: GenerationConfig, source: ConfigSource) => void;
   wordCount?: number;
 }
 
@@ -27,22 +28,25 @@ export default function ConfigModal({
   isOpen,
   onClose,
   config,
-  configImportedFromJson,
+  configSource,
   onSave,
 }: ConfigModalProps) {
   const form = useConfigForm(config, isOpen);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
-  const [boundToImport, setBoundToImport] = useState(false);
+  // Which artifact the form is currently bound to, or 'manual' once the user
+  // takes the wheel. Saving hands this back so the rest of the app can say
+  // where the live config came from.
+  const [source, setSource] = useState<ConfigSource>('manual');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
       setShowCloseConfirm(false);
       setImportError(null);
-      setBoundToImport(configImportedFromJson);
+      setSource(configSource);
     }
-  }, [isOpen, configImportedFromJson]);
+  }, [isOpen, configSource]);
 
   if (!isOpen) return null;
 
@@ -60,12 +64,18 @@ export default function ConfigModal({
   };
 
   const handleSave = () => {
-    onSave(form.toConfig(), boundToImport);
+    onSave(form.toConfig(), source);
     onClose();
   };
 
   const handleImportClick = () => {
     fileInputRef.current?.click();
+  };
+
+  const handleStringImport = (importedConfig: GenerationConfig) => {
+    setImportError(null);
+    form.loadFromConfig(importedConfig);
+    setSource('string');
   };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -76,7 +86,7 @@ export default function ConfigModal({
       setImportError(null);
       const importedConfig = await parseConfigFromJson(file);
       form.loadFromConfig(importedConfig);
-      setBoundToImport(true);
+      setSource('json');
     } catch (err) {
       if (err instanceof ConfigParseError) {
         setImportError(err.message);
@@ -113,12 +123,17 @@ export default function ConfigModal({
             </div>
           )}
 
-          {boundToImport && (
-            <ImportedConfigBanner onEditManually={() => setBoundToImport(false)} />
+          {isImported(source) && (
+            <ImportedConfigBanner source={source} onEditManually={() => setSource('manual')} />
           )}
 
           <div className="config-modal-body">
-            <fieldset className="config-fieldset" disabled={boundToImport}>
+            <div className="config-modal-transfer">
+              <ConfigStringPaste onImport={handleStringImport} />
+              <ConfigStringBox config={form.toConfig()} title="Current configuration string" />
+            </div>
+
+            <fieldset className="config-fieldset" disabled={isImported(source)}>
               <GridSettingsSection
                 seedPhrase={form.seedPhrase}
                 onSeedPhraseChange={form.setSeedPhrase}

@@ -6,6 +6,7 @@ import CouponPage from './CouponPage';
 import GitHubLink from './GitHubLink';
 import PrivacyNotice from './PrivacyNotice';
 import { DEFAULT_CONFIG, PERSIST_CONFIG, type GenerationConfig } from './generation-config';
+import type { ConfigSource } from './config-source';
 
 function AppRouter() {
   const [config, setConfigState] = useState<GenerationConfig>(() => {
@@ -29,11 +30,11 @@ function AppRouter() {
 
   // UI metadata about where the config came from — deliberately NOT part of
   // GenerationConfig, which must contain only derivation inputs.
-  const [configImportedFromJson, setConfigImportedFromJson] = useState(false);
+  const [configSource, setConfigSource] = useState<ConfigSource>('manual');
 
-  const setConfig = (newConfig: GenerationConfig, importedFromJson: boolean = false) => {
+  const setConfig = (newConfig: GenerationConfig, source: ConfigSource = 'manual') => {
     setConfigState(newConfig);
-    setConfigImportedFromJson(importedFromJson);
+    setConfigSource(source);
   };
 
   useEffect(() => {
@@ -58,7 +59,7 @@ function AppRouter() {
           element={
             <MainPage
               config={config}
-              configImportedFromJson={configImportedFromJson}
+              configSource={configSource}
               setConfig={setConfig}
               setSubpassword={setSubpassword}
             />
@@ -69,7 +70,7 @@ function AppRouter() {
           element={
             <InteractionPage
               config={config}
-              configImportedFromJson={configImportedFromJson}
+              configSource={configSource}
               setConfig={setConfig}
               subpassword={subpassword}
               setSubpassword={setSubpassword}
@@ -84,7 +85,7 @@ function AppRouter() {
             ) : (
               <InteractionPage
                 config={config}
-                configImportedFromJson={configImportedFromJson}
+                configSource={configSource}
                 setConfig={setConfig}
                 subpassword={subpassword}
                 setSubpassword={setSubpassword}

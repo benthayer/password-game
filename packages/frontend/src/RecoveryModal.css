@@ -148,6 +148,13 @@
   padding: 24px;
 }
 
+/* Paste-a-string shortcut, above the manual fields */
+.recovery-modal-transfer {
+  margin-bottom: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #1e2a3a;
+}
+
 .config-section {
   margin-bottom: 24px;
 }

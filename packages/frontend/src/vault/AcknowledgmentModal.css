@@ -136,6 +136,10 @@
   box-shadow: 0 0 16px rgba(52, 211, 153, 0.2);
 }
 
+.acknowledgment-config-string {
+  margin-top: 12px;
+}
+
 /* Single button layout */
 .vault-modal-buttons.single-button {
   justify-content: flex-end;

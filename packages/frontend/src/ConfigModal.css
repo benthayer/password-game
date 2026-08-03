@@ -112,6 +112,16 @@
   padding: 24px;
 }
 
+/* Copy/paste transfer block, above the editable fields */
+.config-modal-transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 28px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #1e2a3a;
+}
+
 /* Sections */
 .config-section {
   margin-bottom: 28px;
