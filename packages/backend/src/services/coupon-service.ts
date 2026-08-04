@@ -6,13 +6,17 @@
  * shown to the user exactly once. Redeeming a token grants credit to an account
  * the same way a payment does.
  *
- * Two things are load-bearing and easy to break:
+ * Three things are load-bearing and easy to break:
  *
  *  - A coupon with no mint_limits rows cannot be minted from. This is derived
  *    from the row count, never stored, so removing the last limit disables the
  *    coupon with no state transition to get wrong.
  *  - Every applicable cap must pass. The check is conjunctive across scopes and
- *    within a scope; adding a rule can only ever make minting harder.
+ *    within a scope; adding a cap can only ever make minting harder.
+ *  - Which caps are applicable is a per-coupon mode, itself stored as a row
+ *    rather than a column (see CouponLimitMode). `noglobal` is the one thing in
+ *    here that loosens rather than tightens: it takes the global caps out of a
+ *    coupon's check entirely, so it is the mode to be careful with.
  */
 
 import { randomBytes, createHash } from 'crypto';
@@ -126,10 +130,12 @@ export interface Coupon {
   createdAt: string;
 }
 
+export type MintLimitKind = 'cap' | 'inherit_global' | 'ignore_global';
+
 export interface MintLimit {
   id: number;
   couponId: number | null;
-  kind: 'cap' | 'inherit_global';
+  kind: MintLimitKind;
   maxCount: number | null;
   windowSeconds: number | null;
 }
@@ -138,12 +144,19 @@ export interface LimitStatusRow {
   id: number;
   scope: string;            // 'GLOBAL' or the coupon code
   couponId: number | null;
-  kind: 'cap' | 'inherit_global';
+  kind: MintLimitKind;
   maxCount: number | null;
   windowSeconds: number | null;
   used: number;
   remaining: number | null;
   freesAt: string | null;   // when a full window next frees a slot
+}
+
+export interface LimitStatusReport {
+  rows: LimitStatusRow[];
+  inertCoupons: string[];
+  /** False only when scoped to a coupon whose mode takes the global caps out. */
+  globalBinds: boolean;
 }
 
 export interface MintedToken {
@@ -310,28 +323,83 @@ export function addCap(couponId: number | null, maxCount: number, windowSeconds:
   if (!Number.isInteger(maxCount) || maxCount < 0) {
     throw new CouponError('bad_request', 'Limit must be a non-negative whole number');
   }
-  const result = db.prepare(`
-    INSERT INTO mint_limits (coupon_id, kind, max_count, window_seconds, created_at)
-    VALUES (?, 'cap', ?, ?, ?)
-  `).run(couponId, maxCount, windowSeconds, new Date().toISOString());
-  return rowToLimit(db.prepare('SELECT * FROM mint_limits WHERE id = ?').get(Number(result.lastInsertRowid)));
+  const run = db.transaction(() => {
+    // An own cap contradicts "no caps of my own", so it retires the global-only
+    // row instead of leaving one behind that no longer describes the coupon.
+    // `ignore_global` is untouched: own caps are exactly what that mode uses.
+    if (couponId !== null) {
+      db.prepare(`DELETE FROM mint_limits WHERE coupon_id = ? AND kind = 'inherit_global'`).run(couponId);
+    }
+    const result = db.prepare(`
+      INSERT INTO mint_limits (coupon_id, kind, max_count, window_seconds, created_at)
+      VALUES (?, 'cap', ?, ?, ?)
+    `).run(couponId, maxCount, windowSeconds, new Date().toISOString());
+    return rowToLimit(db.prepare('SELECT * FROM mint_limits WHERE id = ?').get(Number(result.lastInsertRowid)));
+  });
+  return run();
 }
 
+// -----------------------------------------------------------------------------
+// LIMIT MODES
+//
+// How a coupon relates to the global caps. Stored as a row rather than a column
+// for the same reason inertness is a row count: one place to look, and no second
+// piece of state that can disagree with the rules themselves. It also keeps
+// "deliberately configured" distinguishable from "never configured", which is
+// what makes a coupon with no caps of its own safe to treat as inert.
+// -----------------------------------------------------------------------------
+
 /**
- * Point a coupon at the global caps only. Represented as a row rather than a
- * mode flag, which is what keeps "configured to use global" distinguishable from
- * "never configured" while leaving usability derived from a single row count.
+ *  - 'default'  — its own caps and the global caps all bind
+ *  - 'global'   — no caps of its own; only the global caps bind
+ *  - 'noglobal' — only its own caps bind; the global caps do not reach it
  */
-export function setCouponGlobal(couponId: number): { removed: number } {
-  const run = db.transaction(() => {
-    const removed = db.prepare('DELETE FROM mint_limits WHERE coupon_id = ?').run(couponId).changes;
-    db.prepare(`
-      INSERT INTO mint_limits (coupon_id, kind, max_count, window_seconds, created_at)
-      VALUES (?, 'inherit_global', NULL, NULL, ?)
-    `).run(couponId, new Date().toISOString());
-    return removed;
+export type CouponLimitMode = 'default' | 'global' | 'noglobal';
+
+const MODE_ROW_KIND = {
+  global: 'inherit_global',
+  noglobal: 'ignore_global',
+} as const;
+
+export function couponLimitMode(couponId: number): CouponLimitMode {
+  for (const limit of listLimits(couponId)) {
+    if (limit.kind === 'inherit_global') return 'global';
+    if (limit.kind === 'ignore_global') return 'noglobal';
+  }
+  return 'default';
+}
+
+export interface LimitModeChange {
+  mode: CouponLimitMode;
+  previous: CouponLimitMode;
+  /** Own caps deleted by the switch — only ever non-zero going to 'global'. */
+  capsRemoved: number;
+  /** Own caps the coupon has now. Zero here means no cap of its own applies. */
+  ownCaps: number;
+}
+
+export function setCouponLimitMode(couponId: number, mode: CouponLimitMode): LimitModeChange {
+  const run = db.transaction((): LimitModeChange => {
+    const previous = couponLimitMode(couponId);
+
+    // 'global' means "no caps of my own", so switching to it clears them. The
+    // other two modes only swap the mode row and leave the caps alone.
+    const capsRemoved = mode === 'global'
+      ? db.prepare(`DELETE FROM mint_limits WHERE coupon_id = ? AND kind = 'cap'`).run(couponId).changes
+      : 0;
+
+    db.prepare(`DELETE FROM mint_limits WHERE coupon_id = ? AND kind <> 'cap'`).run(couponId);
+    if (mode !== 'default') {
+      db.prepare(`
+        INSERT INTO mint_limits (coupon_id, kind, max_count, window_seconds, created_at)
+        VALUES (?, ?, NULL, NULL, ?)
+      `).run(couponId, MODE_ROW_KIND[mode], new Date().toISOString());
+    }
+
+    const ownCaps = listLimits(couponId).filter(l => l.kind === 'cap').length;
+    return { mode, previous, capsRemoved, ownCaps };
   });
-  return { removed: run() };
+  return run();
 }
 
 /**
@@ -399,12 +467,18 @@ function countMints(
   return { used: row.used, oldestAt: row.oldest ?? null };
 }
 
-/** Every cap binding a mint from this coupon: all global caps plus its own. */
+/**
+ * Every cap binding a mint from this coupon: its own, plus the global ones
+ * unless its mode excludes them. The single place that decides what applies —
+ * enforcement and /limit status both go through it, so a status report cannot
+ * claim a cap binds a coupon that minting would ignore.
+ */
 function applicableCaps(couponId: number): MintLimit[] {
-  return [
-    ...listLimits(null).filter(l => l.kind === 'cap'),
-    ...listLimits(couponId).filter(l => l.kind === 'cap'),
-  ];
+  const own = listLimits(couponId);
+  const globals = own.some(l => l.kind === 'ignore_global')
+    ? []
+    : listLimits(null).filter(l => l.kind === 'cap');
+  return [...globals, ...own.filter(l => l.kind === 'cap')];
 }
 
 function capScopeId(cap: MintLimit): number | null {
@@ -420,7 +494,7 @@ function findBlockingCap(couponId: number, now: Date): { cap: MintLimit; used: n
   return null;
 }
 
-export function limitStatus(couponId?: number | null): { rows: LimitStatusRow[]; inertCoupons: string[] } {
+export function limitStatus(couponId?: number | null): LimitStatusReport {
   const now = new Date();
   const rows: LimitStatusRow[] = [];
 
@@ -444,11 +518,17 @@ export function limitStatus(couponId?: number | null): { rows: LimitStatusRow[];
     };
   };
 
-  for (const limit of listLimits(null)) rows.push(describe(limit, 'GLOBAL'));
+  const scoped = couponId === undefined || couponId === null ? null : getCouponById(couponId);
 
-  const coupons = couponId === undefined || couponId === null
-    ? listLiveCoupons()
-    : [getCouponById(couponId)].filter((c): c is Coupon => c !== null);
+  // Scoped to one coupon, the report is "what binds this coupon" — so a coupon
+  // in noglobal mode must not be shown the global rules at all, or the report
+  // would contradict what a mint from it actually checks.
+  const globalBinds = scoped === null || couponLimitMode(scoped.id) !== 'noglobal';
+  if (globalBinds) {
+    for (const limit of listLimits(null)) rows.push(describe(limit, 'GLOBAL'));
+  }
+
+  const coupons = scoped === null ? listLiveCoupons() : [scoped];
 
   const inertCoupons: string[] = [];
   for (const coupon of coupons) {
@@ -460,7 +540,7 @@ export function limitStatus(couponId?: number | null): { rows: LimitStatusRow[];
     for (const limit of limits) rows.push(describe(limit, coupon.code));
   }
 
-  return { rows, inertCoupons };
+  return { rows, inertCoupons, globalBinds };
 }
 
 // =============================================================================

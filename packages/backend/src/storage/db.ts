@@ -106,9 +106,11 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_pending_charges_charge_id ON pending_cha
 //
 // A coupon with no mint_limits rows cannot be minted from. That is derived from
 // the row count, not stored — there is no enabled/disabled column anywhere.
-// `kind='inherit_global'` is how a coupon says "no caps of my own, just the
-// global ones" while still having a row, which is what keeps it distinguishable
-// from a never-configured coupon.
+// `kind` is 'cap' for an actual ceiling, or one of two mode markers carrying no
+// numbers: 'inherit_global' ("no caps of my own, just the global ones") and
+// 'ignore_global' ("my own caps only — global does not reach me"). A mode marker
+// is still a row, which is what keeps a deliberately configured coupon
+// distinguishable from a never-configured one.
 // -----------------------------------------------------------------------------
 
 db.exec(`

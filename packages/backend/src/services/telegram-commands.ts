@@ -15,6 +15,7 @@ import {
   allGates,
   accountStats,
   clearCoupons,
+  couponLimitMode,
   couponStats,
   formatDuration,
   limitStatus,
@@ -27,9 +28,11 @@ import {
   resolveLiveCoupon,
   retireCoupon,
   revokeTokens,
-  setCouponGlobal,
+  setCouponLimitMode,
   setGate,
   tokenStats,
+  type Coupon,
+  type CouponLimitMode,
   type GateName,
   type LimitStatusRow,
 } from './coupon-service.js';
@@ -60,6 +63,7 @@ function pre(text: string): string {
 function formatLimitRow(row: LimitStatusRow): string {
   const id = `#${row.id}`.padEnd(5);
   if (row.kind === 'inherit_global') return `  ${id}inherit global`;
+  if (row.kind === 'ignore_global') return `  ${id}ignore global`;
 
   const cap = `${row.maxCount} / ${formatDuration(row.windowSeconds)}`.padEnd(16);
   const usage = `${row.used} used, ${row.remaining} left`;
@@ -70,7 +74,7 @@ function formatLimitRow(row: LimitStatusRow): string {
 }
 
 function formatLimitStatus(couponId?: number | null): string {
-  const { rows, inertCoupons } = limitStatus(couponId);
+  const { rows, inertCoupons, globalBinds } = limitStatus(couponId);
   if (rows.length === 0 && inertCoupons.length === 0) {
     return 'No limits configured anywhere. Nothing can be minted.';
   }
@@ -85,7 +89,9 @@ function formatLimitStatus(couponId?: number | null): string {
     for (const row of rows.filter(r => r.scope === scope)) lines.push(formatLimitRow(row));
   }
 
-  if (!scopes.includes('GLOBAL')) {
+  if (!globalBinds) {
+    lines.unshift('GLOBAL', '  (not applied — this coupon is in noglobal mode)');
+  } else if (!scopes.includes('GLOBAL')) {
     lines.unshift('GLOBAL', '  (none — global imposes no ceiling)');
   }
   if (inertCoupons.length) {
@@ -108,7 +114,9 @@ export const HELP = [
   '/limit status — live usage of every rule',
   '/limit list | /limit N | /limit N DURATION | /limit rm ID',
   '/limit CODE ... — same, scoped to one coupon',
-  '/limit CODE global — that coupon uses only the global caps',
+  '/limit CODE global — only the global caps apply, none of its own',
+  '/limit CODE noglobal — only its own caps apply, global is ignored',
+  '/limit CODE default — both apply (the normal mode)',
   '',
   '/revoke ID | TOKEN | DURATION | all — kills unredeemed tokens only',
   '/stop coupon | /stop redemption',
@@ -155,11 +163,19 @@ function commandCoupon(args: string[]): CommandReply {
 
     const lines = coupons.map(c => {
       const limits = listLimits(c.id);
+      const ownCaps = limits.filter(l => l.kind === 'cap').length;
+      const mode = couponLimitMode(c.id);
       const state = limits.length === 0
         ? 'INERT — set a limit to activate'
-        : limits.some(l => l.kind === 'inherit_global') && limits.length === 1
+        : mode === 'global'
           ? 'live (global limits only)'
-          : `live (${limits.filter(l => l.kind === 'cap').length} own cap(s))`;
+          : mode === 'noglobal'
+            // No global ceiling and no own cap leaves nothing checking it, which
+            // is worth shouting about rather than reporting as a rule count.
+            ? ownCaps === 0
+              ? 'live (UNCAPPED — noglobal, no own caps)'
+              : `live (${ownCaps} own cap(s), global ignored)`
+            : `live (${ownCaps} own cap(s))`;
       return `${c.code.padEnd(14)}${String(c.valueCredits).padStart(5)} cr   ${state}`;
     });
     return reply(pre(lines.join('\n')));
@@ -216,11 +232,62 @@ function applyCap(couponId: number | null, args: string[], scopeLabel: string): 
     }
   }
 
+  // Giving a global-only coupon a cap of its own drops it back to the default
+  // mode (addCap retires the row). Said out loud, because it silently widens
+  // what binds that coupon from "global" to "global and this".
+  const wasGlobalOnly = couponId !== null && couponLimitMode(couponId) === 'global';
+
   const limit = addCap(couponId, maxCount, windowSeconds);
   const scope = couponId === null ? 'Global' : scopeLabel;
+  const modeNote = wasGlobalOnly
+    ? `\n${scopeLabel} is no longer global-only: this cap and the global caps now both apply.`
+    : '';
   return reply(
-    `${scope} cap #${limit.id}: ${maxCount} per ${formatDuration(windowSeconds)}.\n\n` +
+    `${scope} cap #${limit.id}: ${maxCount} per ${formatDuration(windowSeconds)}.${modeNote}\n\n` +
     formatLimitStatus(couponId)
+  );
+}
+
+const LIMIT_MODES: readonly CouponLimitMode[] = ['default', 'global', 'noglobal'];
+
+/**
+ * Switch a coupon's mode and say what now binds it. Every branch that can leave
+ * the coupon with nothing checking it says so explicitly: the modes are the one
+ * part of this system where a command can loosen enforcement, so "you just made
+ * this uncapped" must never be something you have to infer from the status block.
+ */
+function applyMode(coupon: Coupon, mode: CouponLimitMode): CommandReply {
+  const { previous, capsRemoved, ownCaps } = setCouponLimitMode(coupon.id, mode);
+  const globalCaps = listLimits(null).filter(l => l.kind === 'cap').length;
+  const unchanged = previous === mode ? ' It was already in that mode.' : '';
+  const status = `\n\n${formatLimitStatus(coupon.id)}`;
+
+  if (mode === 'global') {
+    const cleared = capsRemoved ? ` ${capsRemoved} own rule(s) removed.` : '';
+    const warning = globalCaps === 0
+      ? '\n\n<b>Warning:</b> there are no global caps, so this coupon is now live and effectively uncapped.'
+      : '';
+    return reply(`${coupon.code} now uses the global caps only.${cleared}${unchanged}${warning}${status}`);
+  }
+
+  if (mode === 'noglobal') {
+    const warning = ownCaps === 0
+      ? '\n\n<b>Warning:</b> it has no caps of its own, so this coupon is now live and effectively uncapped.'
+      : '';
+    return reply(
+      `${coupon.code} now uses its own caps only — the global caps no longer apply to it.` +
+      `${unchanged}${warning}${status}`
+    );
+  }
+
+  // 'default' has no mode row at all, so a coupon with no own caps lands back on
+  // zero rows, which is exactly the inert state.
+  const inert = ownCaps === 0
+    ? `\n\n<b>${coupon.code} has no rules left and can no longer be minted.</b>`
+    : '';
+  return reply(
+    `${coupon.code} is back to the default: its own caps and the global caps all apply.` +
+    `${unchanged}${inert}${status}`
   );
 }
 
@@ -258,14 +325,8 @@ function commandLimit(args: string[]): CommandReply {
     return reply(formatLimitStatus(coupon.id));
   }
 
-  if (sub === 'global') {
-    const { removed } = setCouponGlobal(coupon.id);
-    const globals = listLimits(null).filter(l => l.kind === 'cap');
-    const warning = globals.length === 0
-      ? '\n\n<b>Warning:</b> there are no global caps, so this coupon is now live and effectively uncapped.'
-      : '';
-    const cleared = removed ? ` ${removed} own rule(s) removed.` : '';
-    return reply(`${coupon.code} now uses the global caps only.${cleared}${warning}`);
+  if ((LIMIT_MODES as readonly string[]).includes(sub)) {
+    return applyMode(coupon, sub as CouponLimitMode);
   }
 
   if (sub === 'rm') {

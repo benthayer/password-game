@@ -140,7 +140,7 @@ describe('a coupon with no limits is unusable', () => {
 
   it('is usable with only an inherit_global row, which contributes no caps', () => {
     const { coupon } = svc.addCoupon('INHERIT', 7);
-    svc.setCouponGlobal(coupon.id);
+    svc.setCouponLimitMode(coupon.id, 'global');
 
     const limits = svc.listLimits(coupon.id);
     expect(limits).toHaveLength(1);
@@ -166,9 +166,120 @@ describe('a coupon with no limits is unusable', () => {
     svc.addCap(coupon.id, 5, null);
     svc.addCap(coupon.id, 2, 3600);
 
-    const { removed } = svc.setCouponGlobal(coupon.id);
-    expect(removed).toBe(2);
+    const { capsRemoved } = svc.setCouponLimitMode(coupon.id, 'global');
+    expect(capsRemoved).toBe(2);
     expect(svc.listLimits(coupon.id).map(l => l.kind)).toEqual(['inherit_global']);
+  });
+
+  it('is live but uncapped with only an ignore_global row', () => {
+    svc.addCap(null, 1, 3600);
+    const { coupon } = svc.addCoupon('LOOSE', 3);
+    svc.setCouponLimitMode(coupon.id, 'noglobal');
+
+    // One row, so not inert — but no cap of any kind reaches it.
+    expect(svc.listLimits(coupon.id).map(l => l.kind)).toEqual(['ignore_global']);
+    expect(svc.mintFromCoupon('LOOSE').credits).toBe(3);
+    expect(svc.mintFromCoupon('LOOSE').credits).toBe(3);
+  });
+
+  it('going back to default leaves a coupon with no own caps inert', () => {
+    const { coupon } = svc.addCoupon('BACK', 1);
+    svc.setCouponLimitMode(coupon.id, 'global');
+
+    const { ownCaps } = svc.setCouponLimitMode(coupon.id, 'default');
+    expect(ownCaps).toBe(0);
+    expect(svc.listLimits(coupon.id)).toHaveLength(0);
+    expect(() => svc.mintFromCoupon('BACK')).toThrow(expect.objectContaining({ code: 'invalid_code' }));
+  });
+});
+
+describe('limit modes decide which caps apply', () => {
+  it('starts every coupon in default mode', () => {
+    const coupon = liveCoupon('PLAIN', 1);
+    expect(svc.couponLimitMode(coupon.id)).toBe('default');
+  });
+
+  it('noglobal takes the global caps out of the check but keeps its own', () => {
+    svc.addCap(null, 1, 3600);              // global: 1/hour
+    const coupon = liveCoupon('OWN', 1, 2, 3600);  // coupon: 2/hour
+    svc.setCouponLimitMode(coupon.id, 'noglobal');
+
+    // The global 1/hour would have blocked the second mint in default mode.
+    expect(svc.mintFromCoupon('OWN').credits).toBe(1);
+    expect(svc.mintFromCoupon('OWN').credits).toBe(1);
+    expect(() => svc.mintFromCoupon('OWN')).toThrow(expect.objectContaining({ code: 'limit_exceeded' }));
+  });
+
+  it('noglobal keeps existing own caps rather than clearing them', () => {
+    const coupon = liveCoupon('KEEP', 1, 4, 3600);
+    const { capsRemoved, ownCaps } = svc.setCouponLimitMode(coupon.id, 'noglobal');
+
+    expect(capsRemoved).toBe(0);
+    expect(ownCaps).toBe(1);
+    expect(svc.listLimits(coupon.id).filter(l => l.kind === 'cap')).toHaveLength(1);
+  });
+
+  it('default puts the global caps back', () => {
+    svc.addCap(null, 1, 3600);
+    const coupon = liveCoupon('RESTORE', 1, 99, 3600);
+    svc.setCouponLimitMode(coupon.id, 'noglobal');
+    svc.mintFromCoupon('RESTORE');
+    svc.mintFromCoupon('RESTORE');
+
+    svc.setCouponLimitMode(coupon.id, 'default');
+    expect(svc.couponLimitMode(coupon.id)).toBe('default');
+    // The global 1/hour is back in force and already over budget.
+    expect(() => svc.mintFromCoupon('RESTORE')).toThrow(expect.objectContaining({ code: 'limit_exceeded' }));
+  });
+
+  it('replaces the mode row rather than stacking modes', () => {
+    const coupon = liveCoupon('FLIP', 1);
+    svc.setCouponLimitMode(coupon.id, 'noglobal');
+    const { previous } = svc.setCouponLimitMode(coupon.id, 'global');
+
+    expect(previous).toBe('noglobal');
+    expect(svc.listLimits(coupon.id).map(l => l.kind)).toEqual(['inherit_global']);
+    expect(svc.couponLimitMode(coupon.id)).toBe('global');
+  });
+
+  it('drops global-only mode when the coupon is given a cap of its own', () => {
+    svc.addCap(null, 5, 3600);
+    const { coupon } = svc.addCoupon('OUTGROW', 1);
+    svc.setCouponLimitMode(coupon.id, 'global');
+
+    svc.addCap(coupon.id, 1, 3600);
+    expect(svc.couponLimitMode(coupon.id)).toBe('default');
+    expect(svc.listLimits(coupon.id).map(l => l.kind)).toEqual(['cap']);
+
+    // And the new cap really binds, alongside the global one.
+    expect(svc.mintFromCoupon('OUTGROW').credits).toBe(1);
+    expect(() => svc.mintFromCoupon('OUTGROW')).toThrow(expect.objectContaining({ code: 'limit_exceeded' }));
+  });
+
+  it('keeps noglobal mode when the coupon is given another cap', () => {
+    const coupon = liveCoupon('STICKY', 1, 4, 3600);
+    svc.setCouponLimitMode(coupon.id, 'noglobal');
+    svc.addCap(coupon.id, 9, 3600);
+
+    expect(svc.couponLimitMode(coupon.id)).toBe('noglobal');
+  });
+
+  it('hides the global rules from a noglobal coupon status report', () => {
+    svc.addCap(null, 7, 3600);
+    const coupon = liveCoupon('HIDDEN', 1, 3, 3600);
+
+    expect(svc.limitStatus(coupon.id).globalBinds).toBe(true);
+    expect(svc.limitStatus(coupon.id).rows.some(r => r.scope === 'GLOBAL')).toBe(true);
+
+    svc.setCouponLimitMode(coupon.id, 'noglobal');
+    const scoped = svc.limitStatus(coupon.id);
+    expect(scoped.globalBinds).toBe(false);
+    expect(scoped.rows.some(r => r.scope === 'GLOBAL')).toBe(false);
+
+    // The unscoped report still shows them: they bind every other coupon.
+    const all = svc.limitStatus();
+    expect(all.globalBinds).toBe(true);
+    expect(all.rows.some(r => r.scope === 'GLOBAL')).toBe(true);
   });
 });
 

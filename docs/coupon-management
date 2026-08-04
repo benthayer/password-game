@@ -7,7 +7,10 @@
 /limit <number>
 /limit <number> <duration>
 /limit rm <id as given by output of limit>
-/limit <coupon> <anything above or "global" to use the global settings"
+/limit <coupon> <anything above>
+/limit <coupon> global = only the global settings apply, none of its own
+/limit <coupon> noglobal = only its own caps apply, the global ones are ignored
+/limit <coupon> default = back to normal, both its own and the global caps apply
 
 /coupon = summary + help
 /coupon list

@@ -153,8 +153,20 @@ describe('/coupon', () => {
 
   it('shows a global-only coupon as such', () => {
     const c = svc.addCoupon('GLOBALONLY', 1).coupon;
-    svc.setCouponGlobal(c.id);
+    svc.setCouponLimitMode(c.id, 'global');
     expect(text('/coupon list')).toMatch(/GLOBALONLY[^\n]*global limits only/);
+  });
+
+  it('shows a noglobal coupon as ignoring global', () => {
+    const c = liveCoupon('OWNONLY', 1);
+    svc.setCouponLimitMode(c.id, 'noglobal');
+    expect(text('/coupon list')).toMatch(/OWNONLY[^\n]*1 own cap\(s\), global ignored/);
+  });
+
+  it('shouts when a noglobal coupon has no cap of its own', () => {
+    const c = svc.addCoupon('WIDEOPEN', 1).coupon;
+    svc.setCouponLimitMode(c.id, 'noglobal');
+    expect(text('/coupon list')).toMatch(/WIDEOPEN[^\n]*UNCAPPED/);
   });
 
   it('retires a coupon and reports rules removed', () => {
@@ -287,6 +299,80 @@ describe('/limit', () => {
     svc.addCap(c.id, 1, null);
     svc.addCap(c.id, 2, 3600);
     expect(text('/limit SWITCH global')).toContain('2 own rule(s) removed');
+  });
+
+  it('puts a coupon in noglobal mode, keeping its own caps', () => {
+    svc.addCap(null, 10, 3600);
+    const c = liveCoupon('OWNONLY', 1, 4, 3600);
+
+    const out = text('/limit OWNONLY noglobal');
+    expect(out).toContain('own caps only');
+    expect(out).toContain('no longer apply');
+    expect(out).not.toContain('Warning');
+    expect(svc.couponLimitMode(c.id)).toBe('noglobal');
+    expect(svc.listLimits(c.id).filter(l => l.kind === 'cap')).toHaveLength(1);
+  });
+
+  it('warns that noglobal with no own caps leaves the coupon uncapped', () => {
+    svc.addCap(null, 10, 3600);
+    svc.addCoupon('BARE', 1);
+
+    const out = text('/limit BARE noglobal');
+    expect(out).toContain('Warning');
+    expect(out).toContain('uncapped');
+  });
+
+  it('shows the global caps as not applied in a noglobal status report', () => {
+    svc.addCap(null, 10, 3600);
+    const c = liveCoupon('QUIET', 1, 4, 3600);
+    svc.setCouponLimitMode(c.id, 'noglobal');
+
+    const out = text('/limit QUIET status');
+    expect(out).toContain('not applied');
+    expect(out).toContain('noglobal');
+    expect(out).toContain('COUPON QUIET');
+    expect(out).not.toContain('10 / 1h');
+  });
+
+  it('returns a coupon to the default mode', () => {
+    const c = liveCoupon('RESET', 1, 4, 3600);
+    svc.setCouponLimitMode(c.id, 'noglobal');
+
+    const out = text('/limit RESET default');
+    expect(out).toContain('back to the default');
+    expect(out).not.toContain('can no longer be minted');
+    expect(svc.couponLimitMode(c.id)).toBe('default');
+  });
+
+  it('warns that going back to default with no own caps makes a coupon inert', () => {
+    const c = svc.addCoupon('EMPTY', 1).coupon;
+    svc.setCouponLimitMode(c.id, 'global');
+
+    const out = text('/limit EMPTY default');
+    expect(out).toContain('can no longer be minted');
+    expect(svc.listLimits(c.id)).toHaveLength(0);
+  });
+
+  it('says so when an own cap takes a coupon out of global-only mode', () => {
+    const c = svc.addCoupon('OUTGROW', 1).coupon;
+    svc.setCouponLimitMode(c.id, 'global');
+
+    const out = text('/limit OUTGROW 3 1h');
+    expect(out).toContain('no longer global-only');
+    expect(svc.couponLimitMode(c.id)).toBe('default');
+  });
+
+  it('says when a mode command changed nothing', () => {
+    const c = liveCoupon('AGAIN', 1, 4, 3600);
+    expect(text('/limit AGAIN noglobal')).not.toContain('already in that mode');
+    expect(text('/limit AGAIN noglobal')).toContain('already in that mode');
+    expect(svc.couponLimitMode(c.id)).toBe('noglobal');
+  });
+
+  it('lists the three modes in the help text', () => {
+    for (const mode of ['global', 'noglobal', 'default']) {
+      expect(cmd.HELP).toContain(`/limit CODE ${mode}`);
+    }
   });
 
   it('warns when removing a coupon rule leaves it unmintable', () => {
