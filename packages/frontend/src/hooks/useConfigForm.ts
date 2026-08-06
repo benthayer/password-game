@@ -33,7 +33,8 @@ export interface UseConfigFormResult {
   
   // Derived values
   gridSize: number;
-  
+  isDirty: boolean;
+
   // Convert form state back to config
   toConfig: () => GenerationConfig;
   
@@ -95,6 +96,16 @@ export function useConfigForm(
   // Derived
   const gridSize = useMemo(() => gridRows * gridCols, [gridRows, gridCols]);
 
+  // Whether the form differs from the config it was opened with
+  const isDirty =
+    seedPhrase !== initialConfig.seedPhrase ||
+    gridRows !== initialConfig.gridRows ||
+    gridCols !== initialConfig.gridCols ||
+    useRecommendedHash !== initialConfig.useRecommendedHash ||
+    includeSalt !== initialConfig.includeSalt ||
+    salt !== initialConfig.salt ||
+    JSON.stringify(hashAlgorithm) !== JSON.stringify(initialConfig.hashAlgorithm);
+
   // Convert to config
   const toConfig = (): GenerationConfig => ({
     seedPhrase: seedPhrase.trim(),
@@ -143,7 +154,9 @@ export function useConfigForm(
     
     // Derived
     gridSize,
-    
+    isDirty,
+
+
     // Export
     toConfig,
     

@@ -50,7 +50,12 @@ export default function RecoveryModal({
   if (!isOpen) return null;
 
   const handleCloseAttempt = () => {
-    setShowCloseConfirm(true);
+    // Only ask for confirmation when there's something to lose
+    if (form.isDirty || boundToImport !== configImportedFromJson) {
+      setShowCloseConfirm(true);
+    } else {
+      onClose();
+    }
   };
 
   const handleConfirmClose = () => {

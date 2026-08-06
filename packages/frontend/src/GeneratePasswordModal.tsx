@@ -94,7 +94,13 @@ export default function GeneratePasswordModal({
   }, [isOpen]);
 
   const handleCloseAttempt = () => {
-    setShowCloseConfirm(true);
+    // A generated password is always worth confirming; an untouched
+    // configure form is not.
+    if (stage === 'confirm' || form.isDirty) {
+      setShowCloseConfirm(true);
+    } else {
+      onClose();
+    }
   };
 
   const handleConfirmClose = () => {
